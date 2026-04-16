@@ -33,12 +33,20 @@ The GUI exposes two tabs:
 1. **SQL Backup/Restore**
    - Select a container from the dropdown (or type a container name manually).
    - Provide MySQL credentials. If the password field is empty, the app prompts for one before running Docker commands.
-   - Create a full SQL dump or restore from an existing `.sql` file. During restore, non-system databases in the target container are dropped and recreated before streaming the dump.
+   - Create a full SQL dump or restore from an existing `.sql` file.
+   - SQL restore is now safe-by-default: it imports without pre-dropping databases unless you explicitly choose destructive reset mode in the confirmation prompt.
+   - Before restore, the app shows a risk review panel and requires explicit checkbox confirmation.
+   - SQL backups now include `--single-transaction --routines --events --triggers` and emit a manifest (`<backup>.manifest.json`) containing hash and metadata.
 
 2. **Volume Backup/Restore**
    - Works with both named volumes and bind mounts. The app inspects the container to determine how `/var/lib/mysql` is mounted.
    - Backups are stored as `.tar.gz` archives using a disposable Alpine container.
-   - Restores stop the container, unpack the archive into the mount point, and start the container again. Ensure MySQL is not actively serving traffic when performing a volume restore.
+   - Backups and restores both stop the container, operate on the mounted data path, and then start the container again to avoid hot-copy inconsistency.
+   - Every volume backup emits a manifest (`<backup>.manifest.json`) with SHA256, metadata, and verification status.
+   - Volume backups automatically run a restore drill against a temporary staged volume/container and mark the manifest `verified=true` only when the drill succeeds.
+   - Volume restore uses staged apply: preflight archive checks, restore into a temporary staged volume, validate and drill it, then stop target and copy staged data into live mount with rollback snapshot retained.
+   - Before restore, the app shows a risk review panel and requires explicit checkbox confirmation.
+   - Ensure MySQL is not actively serving traffic when performing a volume backup or restore.
 
 ## Testing
 Unit tests focus on the Docker service layer to guard against regressions in command-building logic:
@@ -49,7 +57,7 @@ python -m unittest discover -s tests -p "test_*.py"
 
 ## Operational Checklist
 - Confirm Docker is running and you can execute `docker ps` successfully before launching the app.
-- For volume restores, verify you have valid backups and sufficient disk space. The container will be stopped temporarily.
+- For volume backups/restores, verify you have valid backups and sufficient disk space. The container will be stopped temporarily.
 - Consider running test backups and restores in a staging environment before using this tool with production data.
 
 ## Project Structure
